@@ -1,0 +1,150 @@
+https://community.sap.com/t5/technology-blogs-by-sap/sap-task-center-setup-for-s-4hana-on-premise/ba-p/13569054
+
+Prerequisites:
+SAP BTP Cloud Foundry environment
+Task Center service in BTP
+Launchpad service in BTP
+Identity Authentication service (IAS)
+Identity Provisioning service (IPS)
+SAP Cloud Connector
+SAP S/4HANA On-premise
+
+The integration of SAP Task center with On-Premise S/4HANA involves the below listed activities
+Task Center configuration with S/4HANA On-Premise system.
+Update user UUID from IAS to S/4HANA user.
+Integration of My inbox app with SAP BTP Launchpad service
+Configure Launchpad site and Role Assignment
+
+1.   Task Center configuration with S/4HANA On-Premise system
+1.1   Deployment of Task Center & Launchpad Service in BTP
+1.2   SAP Launchpad service configuration for Task Center
+1.2.1.   Navigate to Instance and Subscriptions in BTP, Select the Launchpad Service and click Go to Application to access the Site Manager
+1.2.2.   Update the content of Launchpad service from Site manager and add the apps to My Content.
+1.2.3.   Create new Group and Role in Site Manager for Task center and Task Center Administration.
+1.2.4.   Create a new site for Task center application and add the Task Center Role.
+1.3   Cloud connector setup for Task Center and S/4HANA On-Premise
+The cloud connector is used to connect Task Center with On-Premise S/4HANA. The cloud connector must be configured to use UUID of the user as subject pattern for Principal Propagation to S/4HANA.
+Note: In case the cloud connector is currently configured with different subject pattern for Principal Propagation (for example, e-mail), use other cloud connector with user UUID as the subject pattern for Task center to communicate with S/4HANA.
+1.3.1.   Configure the BTP CF subaccount in Cloud Connector
+1.3.2.   Create http connection to backend S/4HANA with Principal Propagation using X.509 Certificate (strict usage). In the URL path section, allow access to /sap/opu/odata4/sap/ path and sub path.
+1.3.3.   Navigate to configuration menu in SAP Cloud Connector, Select On-Premise section to generate system certificate and CA certificate. It can be Self signed or CA signed certificate.
+1.3.4.   In the Principal Propagation section, Configure the “user_uuid” as the subject pattern and download the sample certificate.
+1.4  Configuration in S/4HANA system
+In S/4HANA System, execute the SPRO transaction, choose SAP Reference IMG -> SAP NetWeaver ->  Application Server -> Business Management  -> SAP Business Technology Platform Integration -> SAP Task Center Integration
+Execute the below tasks under the SAP Task Center Integration sections.
+Note: The configuration path may differ based on S/4HANA versions
+1.4.1.   Publish the OData V4 service group on the S/4HANA system for the below services (Tcode /IWFND/V4_ADMIN),
+API_TASK_SPI_REPLICATION
+API_TASK_SPI_DETAILS
+1.4.2.   Create a role for Task Pull Service and assign it to Service User in S/4HANA
+1.4.3.   Create role for Task Detail Service and assign the role to S/4HANA business users
+1.4.4.   Execute STRUST transaction and upload the Cloud Connector system certificate (in section 1.3.3) into SAP Server Standard PSE.
+1.4.5.   Execute CERTRULE transaction, upload the generated sample certificate from Cloud Connector (in section 1.3.4) and create rule with User UUID as the identifier.
+1.4.6   Add the below listed parameter in default profile of S/4HANA system and restart the system.
+login/certificate_mapping_rulebased – 1
+ icm/trusted_reverse_proxy_0 - SUBJECT=”CN=vmw6281.wdf.sap.corp, OU=PM, O=SAP, C=DE”, ISSUER=”CN=priv.root.ca, OU=PM, O=SAP, C=DE”
+1.5   Destination creation at BTP Subaccount
+1.5.1   Create destination in BTP to connect IAS
+Configure the IAS destination in BTP to connect the identity directory of Identity Authentication and retrieve the required information about the end users. This is required for all SAP application integration with Task Center
+1.5.1.1.  Create an Administrator user in IAS and generate the certificate for the administrator user in IAS.
+1.5.1.2.  Upload the generated certificate of IAS Administrator in the destination section of SAP BTP CF sub account.
+1.5.1.3.  Update the IAS url in Identity_Authentication_Connectivity_IDS destination in BTP subaccount and use the IAS user certificate for authentication.
+1.5.2.   Create a destination in BTP to connect S/4HANA
+Clone the sample S/4HANA destination and update the virtual host, virtual port  and location ID from the registered cloud connector. Use Basic Authentication with SAP Service user credentials created in section 1.4.3.
+Update the below additional properties
+tc.enabled – True (To enable the Task center for the destination)
+tc.ui.group – Name of the application in Task center tile
+tc.ui.lable – Sub name of task
+2.   Update user UUID in S/4HANA
+2.1   Cloud connector setup for IPS and S/4HANA On-premise
+2.1.1.   Configure the IPS subaccount in Cloud Connector.
+2.1.2.   Create Cloud To On-Premise connection to backend system using RFC Protocol.
+2.1.3.   Add the below BAPI as prefix in the resources section of backend connection.
+PRGN_ROLE_GETLIST
+BAPI_USER_GETLIST
+BAPI_USER_GET_DETAIL
+BAPI_USER_CREATE1
+BAPI_USER_ACTGROUPS_ASSIGN
+IDENTITY_MODIFY
+BAPI_USER_DELETE
+PRGN_ACTIVITY_GROUPS_LOAD_RFC
+2.1.4.   Switch to the subaccount of IPS, create a destination of type RFC to connect S/4HANA system. Use Basic authentication to connect the backend system.
+2.2.   Create/Update users in IAS from S/4HANA
+There are two scenarios to update the user UUID to S/4HANA system,
+Scenario 1 -> Users in IAS are created from different applications (Eg SuccessFactors, CONCOR) using IPS Sync jobs and users in S/4HANA system is yet to be synchronized with IAS.
+
+This scenario is further classified into two segments based on the Identical or non-identical user name and email address.
+Scenario 1.1: Identical Login Name and Email address:
+In this scenario the user already exists in IAS, so we create or update the user in S/4HANA and also update the UUID of the user form IAS to S/4HANA using IPS jobs. Please note that Login name of S/4HANA alone is supported and can be used as unique attribute between IAS and S/4HANA to sync IAS user details and UUID with user in S/4HANA.
+
+Scenario 2 -> Users are not available in IAS
+Create the users in IAS manually or by using IPS provisioning from S/4HANA and push the respective UUID details of IAS user back to S/4HANA through another IPS provisioning job.
+
+2.3.   Create/Update users in IAS for TASK Center Integration
+For the task center integration in this blog, we used two IPS jobs. First IPS job to patch S/4HANA login name in display name field in IAS user master data and second IPS job is used to update the respective UUID field of IAS user to S/4HANA user.
+
+2.3.1.   IPS Transformation from S/4HANA to IAS:
+1. In IPS, add a source system with ABAP application server type and select the RFC destination created in IPS subaccount.
+2. Two user groups are created in IAS. One for S/4HANA users and other for Task center approvers based on role assignment in S/4HANA system though IPS jobs.
+3. S/4HANA users Login name will be updated in display name field of users in IAS.
+4. Email Id is used as unique attribute in target transformation to provision the details to users in IAS.
+
+2.3.1.1.   S/4HANA Source Transformation:
+Below transformation logic read the users in S/4HANA and assign the user to respective user group in IAS (i.e) S/4HANA users get assigned to S/4HANA_USER group  and Task approvers will be assigned to TASKCTR group in IAS,  based on their role assignment in S/4HANA system
+
+2.3.1.2.   S/4HANA source Parameters:
+
+2.3.1.3.   IAS Target Transformation:
+If user exists in IAS, Below transformation logic perform patch operation to update SAP login name in display name field of IAS or create the new user if the user is not available in IAS.
+Patch operation is supported for IAS system, check the IPS guide for more details on the supported system.
+
+Set the parameter scim.support.patch.operation to true
+
+Add the below transformation to perform Patch operation
+To patch more than one field, add the corresponding logic to each field and change the Operations[1].op count accordingly.
+
+2.3.1.4.   IAS Target Parameters:
+
+Update the SAP Global user ID(UUID) in S/4HANA
+
+2.4.1.   IPS Transformation from IAS to S/4HANA:
+In IPS, Add a source system as IAS and read the users from S/4HANA user groups.
+Add ABAP application server type as a Target system and select the RFC destination.
+In the target system transformation logic, all the fields are ignored except the UUID field, so UUID will only be updated to S/4HANA users.
+UUID assignment to S/4HANA users can be checked in USR_BY_GLOBALUID and USR_TO_GLOBALUID Table in S/4HANA and user change documents for the respective user.
+
+2.4.1.1.   IAS Source transformation:
+Read the users from group and map the display name to user name to identify the user in S/4HANA, ABAP functional module will use this input and update the user UUID data to respective users.
+
+2.4.1.2.   IAS Source system parameters:
+Set the below parameter to read the users from group,
+Ias.user.filter – group.display eq “S/4HANA_User”
+
+2.4.1.3.   S/4HANA system Target transformation:
+Ignore the remaining fields except the user UUID in the transformation used to update S/4HANA. IPS job uses the RFC destination and BAPI to update the user UUID field.
+
+2.4.1.4.   S/4HANA Target parameters:
+
+3. Integration of My inbox app with SAP BTP launchpad service
+
+4.   Configure Launchpad site and Role Assignment
+4.1.   Configure the Launchpad Site details in S/4HANA
+Launch SPRO Tcode -> choose SAP Reference IMG -> SAP NetWeaver ->  Application Server -> Business Management  -> SAP Business workflow  -> Basic settings (Workflow system) -> Maintenance of URL Settings
+
+4.2.  Role mapping to users in IAS
+Task Center Operator role and My inbox role to be assigned to respective IAS users to execute their activity in Task Center
+Roles in BTP has been mapped to user groups in IAS (Refer step 2.2). Through which Users in the respective IAS group will inherit the BTP roles.
+Task Center Administration role is assigned to the Administrator to check the connectivity status of all application.
+
+Check the note 2975987 for required Support Package detail information for S/4HANA version and implement the note 3160475, prerequisite notes if required.
+Update On-premise My Inbox version to latest patch level
+
+
+sap.custom
+
+
+
+
+
+
+
